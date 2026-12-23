@@ -49,4 +49,3 @@ jobs:
             artifacts/extractor-windows-x86_64.exe/extractor.exe
             artifacts/extractor-linux-x86_64/extractor
             artifacts/extractor-macos-aarch64/extractor
-EOF
