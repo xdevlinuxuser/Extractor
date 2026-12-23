@@ -17,7 +17,7 @@ copies of the source data.
 | --- | --- | --- |
 | Discord (stable, PTB, Canary, Lightcord) | `APPDATA` and `LOCALAPPDATA` (Windows), XDG / Snap / Flatpak (Linux), Application Support (macOS) | Auth tokens (plaintext, DPAPI `v10`/`v11`, bare DPAPI, OSCrypt `v10`/`v11`), whole `Local Storage/leveldb`, `Session Storage/leveldb`, `Cache/`, `Code Cache`, `IndexedDB/`, `Local State`, `Preferences`, `settings.json` |
 | Chrome, Edge, Brave, Vivaldi, Chromium, Opera, Opera GX | `Default` and `Profile 1..N` containing `Login Data` or `Cookies` (including `Network/Cookies`) | Saved logins, cookies, history (`urls` + `visits`), downloads, keyword search terms, autofill (`Web Data` + `autofill_profile_*` sub-tables), credit cards, bookmarks (`Bookmarks`), `Preferences`/`Secure Preferences` settings, `Local State` settings, `Sessions` |
-| Firefox | `profiles.ini` and `Profiles/` | `logins.json` host/username/password with real NSS decryption, `cookies.sqlite`, `places.sqlite` history/bookmarks/downloads annotations, `formhistory.sqlite`, `permissions.sqlite`, `extensions.json`, `prefs.js`, sessionstore copies, `key4.db`/`logins.json` raw |
+| Firefox | `profiles.ini` and `Profiles/` | `logins.json` (and legacy `signons.sqlite`) host/username/password with real NSS decryption, `cookies.sqlite`, `places.sqlite` history/bookmarks/downloads annotations, `formhistory.sqlite`, `permissions.sqlite`, `extensions.json`, `prefs.js`, sessionstore copies, `key4.db`/`logins.json` raw |
 | Thunderbird | `profiles.ini` and `Profiles/` | Same Gecko extraction as Firefox (NSS logins, cookies, history, downloads, form history, permissions, extensions, prefs), labelled `thunderbird/...` |
 | Electron apps (Telegram Desktop, Slack, Microsoft Teams, Visual Studio Code, WhatsApp, Signal, Element) | Per-app config/data directories under APPDATA / LOCALAPPDATA / XDG / Application Support | Verbatim `Local Storage/leveldb`, `Session Storage/leveldb`, `IndexedDB`, `Cache`, `Code Cache`, `GPUCache`, `DawnCache`, `blob_storage`, `Network`, `tdata`, `sql`, `Databases`, `Preferences`, `Secure Preferences`, `Local State`, `settings.json`; credential/token carving from leveldb; JSON settings |
 
@@ -99,7 +99,7 @@ Running with no target flags is equivalent to `--all`.
 | --- | --- |
 | `--all` | Everything: Discord + Thunderbird + all discovered Electron apps + every browser/Firefox profile + all artifact types. |
 | `--discord` | Discord installs only (tokens + verbatim leveldb, Session Storage, `Cache`, `Code Cache`, `IndexedDB`, `Local State`, `Preferences`, `settings.json`). |
-| `--passwords` | Chromium `Login Data` passwords and Firefox/Thunderbird `logins.json` (with NSS decryption), plus `key4.db`/`logins.json` raw copies. |
+| `--passwords` | Chromium `Login Data` (and `Login Data For Account`) passwords and Firefox/Thunderbird `logins.json` / legacy `signons.sqlite` (with NSS decryption), plus `key4.db`/`logins.json` raw copies. |
 | `--cookies` | Chromium `Cookies`/`Network/Cookies` and Firefox/Thunderbird `cookies.sqlite`. |
 | `--history` | Chromium `History` (`urls` and `visits`) and Firefox `places.sqlite` (`moz_places`, `moz_historyvisits`). |
 | `--autofill` | Chromium `Web Data` (`autofill`, `autofill_profile_*`) and Firefox/Thunderbird `formhistory.sqlite`. |

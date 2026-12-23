@@ -26,7 +26,7 @@ fn quoted(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
 }
 
-fn table_columns(conn: &Connection, table: &str) -> Vec<String> {
+pub(crate) fn table_columns(conn: &Connection, table: &str) -> Vec<String> {
     let sql = format!("PRAGMA table_info({})", quoted(table));
     let Ok(mut stmt) = conn.prepare(&sql) else {
         return Vec::new();
@@ -122,7 +122,16 @@ pub(crate) fn cleanup_work(work_db: &Path) {
     }
 }
 
-fn extract_logins(db: &Path, source: &str, keys: &[Vec<u8>], target: &mut TargetReport) {
+/// Extract saved logins from a Chrome/Chromium credential table.
+/// `Login Data` uses table `logins`; newer builds may expose
+/// `Login Data For Account` with the same schema.
+fn extract_logins_table(
+    db: &Path,
+    source: &str,
+    table: &str,
+    keys: &[Vec<u8>],
+    target: &mut TargetReport,
+) {
     let conn = match open_copy(db) {
         Ok(c) => c,
         Err(e) => {
@@ -130,24 +139,25 @@ fn extract_logins(db: &Path, source: &str, keys: &[Vec<u8>], target: &mut Target
             return;
         }
     };
-    let cols = table_columns(&conn, "logins");
+    let cols = table_columns(&conn, table);
     if cols.is_empty() {
-        target.notes.push(format!("{source}: no logins table"));
+        target.notes.push(format!("{source}: no {table} table"));
         return;
     }
     let has = |name: &str| cols.iter().any(|c| c == name);
     if !has("origin_url") || !has("username_value") || !has("password_value") {
-        target.notes.push(format!("{source}: logins table lacks expected columns"));
+        target.notes.push(format!("{source}: {table} table lacks expected columns"));
         return;
     }
     let sql = format!(
-        "SELECT {}, {}, {} FROM logins",
+        "SELECT {}, {}, {} FROM {}",
         quoted("origin_url"),
         quoted("username_value"),
-        quoted("password_value")
+        quoted("password_value"),
+        quoted(table),
     );
     let Ok(mut stmt) = conn.prepare(&sql) else {
-        target.notes.push(format!("{source}: cannot query logins table"));
+        target.notes.push(format!("{source}: cannot query {table} table"));
         return;
     };
     let rows = stmt.query_map([], |r| {
@@ -158,7 +168,7 @@ fn extract_logins(db: &Path, source: &str, keys: &[Vec<u8>], target: &mut Target
         ))
     });
     let Ok(rows) = rows else {
-        target.errors.push(format!("{source}: failed to query logins"));
+        target.errors.push(format!("{source}: failed to query {table}"));
         return;
     };
     for row in rows.flatten() {
@@ -792,14 +802,21 @@ pub fn extract_browser(
     let mut done_sources: HashSet<String> = HashSet::new();
 
     if opts.passwords {
-        if let Some(src) = Some(profile.profile_dir.join("Login Data")).filter(|p| p.is_file()) {
-            let logical = format!("{logical_base}/Login Data");
-            if let Some(work_db) = stage_artifact(&src, &logical, raw_dir, stage_root, work_root, &mut target) {
-                extract_logins(&work_db, &logical, &keys, &mut target);
-                cleanup_work(&work_db);
-                done_sources.insert(logical);
+        for (db_name, table) in [("Login Data", "logins"), ("Login Data For Account", "logins")] {
+            if let Some(src) = Some(profile.profile_dir.join(db_name)).filter(|p| p.is_file()) {
+                let logical = format!("{logical_base}/{db_name}");
+                if let Some(work_db) =
+                    stage_artifact(&src, &logical, raw_dir, stage_root, work_root, &mut target)
+                {
+                    extract_logins_table(&work_db, &logical, table, &keys, &mut target);
+                    cleanup_work(&work_db);
+                    done_sources.insert(logical);
+                }
             }
-        } else {
+        }
+        if !profile.profile_dir.join("Login Data").is_file()
+            && !profile.profile_dir.join("Login Data For Account").is_file()
+        {
             target.notes.push("no Login Data database".into());
         }
     }

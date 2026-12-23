@@ -2,7 +2,8 @@
 //! recovery, `logins.json` decryption, plaintext SQLite cookies/history/downloads,
 //! form history, permissions, extensions, preferences and session backups.
 
-use crate::chromium::{cleanup_work, stage_artifact, unix_micros_to_iso};
+use base64::Engine;
+use crate::chromium::{cleanup_work, stage_artifact, table_columns, unix_micros_to_iso};
 use crate::fsops::{copy_file_exact, copy_tree};
 use crate::nss::{load_nss_key, NssKey};
 use crate::paths::FirefoxProfile;
@@ -130,6 +131,68 @@ fn extract_logins_json(
             origin_url: hostname,
             username,
             username_note,
+            password,
+        });
+    }
+}
+
+fn extract_signons_sqlite(
+    db: &Path,
+    source: &str,
+    nss: Option<&NssKey>,
+    target: &mut TargetReport,
+) {
+    let conn = match open_copy(db) {
+        Ok(c) => c,
+        Err(e) => {
+            target.errors.push(format!("signons: {e}"));
+            return;
+        }
+    };
+    let cols = table_columns(&conn, "signons");
+    if cols.is_empty()
+        || !cols.iter().any(|c| c == "hostname")
+        || !cols.iter().any(|c| c == "encryptedUsername")
+        || !cols.iter().any(|c| c == "encryptedPassword")
+    {
+        target.notes.push(format!("{source}: signons table unavailable"));
+        return;
+    }
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT hostname, encryptedUsername, encryptedPassword FROM signons",
+    ) else {
+        target.notes.push(format!("{source}: cannot query signons table"));
+        return;
+    };
+    let Ok(rows) = stmt.query_map([], |r| {
+        Ok((
+            r.get::<_, String>(0).unwrap_or_default(),
+            r.get::<_, Vec<u8>>(1).unwrap_or_default(),
+            r.get::<_, Vec<u8>>(2).unwrap_or_default(),
+        ))
+    }) else {
+        target.errors.push(format!("{source}: failed to query signons"));
+        return;
+    };
+    for row in rows.flatten() {
+        let hostname = row.0;
+        let username_b64 = base64::engine::general_purpose::STANDARD.encode(&row.1);
+        let password_b64 = base64::engine::general_purpose::STANDARD.encode(&row.2);
+        let username = nss
+            .and_then(|k| k.decrypt_value(&username_b64).ok())
+            .unwrap_or_else(|| "[NSS-locked]".to_string());
+        let password = match nss.and_then(|k| k.decrypt_value(&password_b64).ok()) {
+            Some(p) => SecretValue::ok(p),
+            None => SecretValue::nss_locked(
+                "NSS master password required or key4.db unavailable; raw key4.db and signons.sqlite were copied",
+                Some(password_b64),
+            ),
+        };
+        target.logins.push(LoginRecord {
+            source: source.to_string(),
+            origin_url: hostname,
+            username,
+            username_note: None,
             password,
         });
     }
@@ -461,6 +524,18 @@ pub fn extract_gecko_profile(
             extract_logins_json(&raw_dir.join(&logical), &logical, key.as_ref(), &mut target);
         } else {
             target.notes.push("no logins.json".into());
+            // Legacy profiles store logins in a SQLite signons.sqlite (3DES/NSS).
+            let signons = profile.profile_dir.join("signons.sqlite");
+            if signons.is_file() {
+                let signons_logical = format!("{logical_base}/signons.sqlite");
+                copy_raw_file(&signons, &logical_base, raw_dir, &mut target);
+                if let Some(work_db) =
+                    stage_artifact(&signons, &signons_logical, raw_dir, stage_root, work_root, &mut target)
+                {
+                    extract_signons_sqlite(&work_db, &signons_logical, key.as_ref(), &mut target);
+                    cleanup_work(&work_db);
+                }
+            }
         }
         key
     } else {
