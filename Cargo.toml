@@ -1,0 +1,39 @@
+[package]
+name = "extractor"
+version = "0.1.0"
+edition = "2021"
+description = "Offline forensic artifact extractor for desktop chat and browser applications"
+license = "MIT"
+
+[dependencies]
+aes = "0.8"
+aes-gcm = "0.10"
+base64 = "0.22"
+block-padding = "0.3"
+cbc = { version = "0.1", features = ["block-padding", "alloc"] }
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4", features = ["derive"] }
+hex = "0.4"
+hmac = "0.12"
+tc_block_cipher = "0.1"
+tc_des = "0.1"
+pbkdf2 = { version = "0.12" }
+regex = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+sha1 = "0.10"
+serde_json = "1"
+sha2 = "0.10"
+time = "0.3"
+walkdir = "2"
+zip = { version = "0.6", default-features = false, features = ["deflate", "time"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Security_Cryptography",
+    "Win32_System_Com",
+] }
+
+[profile.release]
+lto = "thin"
