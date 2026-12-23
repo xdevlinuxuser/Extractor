@@ -188,22 +188,33 @@ fn decrypt_moz3des(
     tdes_cbc_decrypt(key, iv, ciphertext)
 }
 
+fn oid<'a>(nodes: &'a [Der<'a>], idx: usize) -> Result<&'a [u8], String> {
+    let n = nodes.get(idx).ok_or("DER: missing OID")?;
+    match n.tag {
+        0x06 => Ok(n.value),
+        // Tolerate the alternate encoding where the DER OID is wrapped in an
+        // OCTET STRING, used by some NSS key4 exports.
+        0x04 => Ok(n.value),
+        _ => Err("DER: expected OID".into()),
+    }
+}
+
 fn decrypt_pbe(item: &[u8], password: &[u8], global_salt: &[u8]) -> Result<Vec<u8>, String> {
     let nodes = children(item)?;
     let top = seq(&nodes, 0)?;
     let alg = seq(&top, 0)?;
-    let oid = octets(&alg, 0)?;
+    let oid_val = oid(&alg, 0)?;
     let cipher = octets(&top, 1)?;
 
-    if oid == OID_PBE_SHA1_3DES {
+    if oid_val == OID_PBE_SHA1_3DES {
         let params = seq(&alg, 1)?;
         let entry_salt = octets(&params, 0)?;
         return decrypt_moz3des(global_salt, password, entry_salt, cipher);
     }
-    if oid == OID_PBES2 {
+    if oid_val == OID_PBES2 {
         let params = seq(&alg, 1)?;
         let kdf = seq(&params, 0)?;
-        if octets(&kdf, 0)? != OID_PBKDF2 {
+        if oid(&kdf, 0)? != OID_PBKDF2 {
             return Err("PBES2: unsupported KDF".into());
         }
         let kdf_params = seq(&kdf, 1)?;
@@ -214,11 +225,11 @@ fn decrypt_pbe(item: &[u8], password: &[u8], global_salt: &[u8]) -> Result<Vec<u
             return Err("PBES2: unsupported PBKDF2 parameters".into());
         }
         let prf = seq(&kdf_params, 3)?;
-        if octets(&prf, 0)? != OID_HMAC_SHA256 {
+        if oid(&prf, 0)? != OID_HMAC_SHA256 {
             return Err("PBES2: unsupported PRF".into());
         }
         let enc = seq(&params, 1)?;
-        if octets(&enc, 0)? != OID_AES256_CBC {
+        if oid(&enc, 0)? != OID_AES256_CBC {
             return Err("PBES2: unsupported cipher".into());
         }
         let raw_iv = octets(&enc, 1)?;
@@ -244,7 +255,7 @@ fn decrypt_pbe(item: &[u8], password: &[u8], global_salt: &[u8]) -> Result<Vec<u
             .decrypt_padded_vec_mut::<Pkcs7>(cipher)
             .map_err(|_| "PBES2: padding error (wrong master password?)".into());
     }
-    Err(format!("unsupported NSS PBE OID {}", hex::encode(oid)))
+    Err(format!("unsupported NSS PBE OID {}", hex::encode(oid_val)))
 }
 
 /// NSS master key recovered from a profile.

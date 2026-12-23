@@ -664,9 +664,11 @@ fn gecko_parents(app: &str) -> Vec<PathBuf> {
     #[cfg(target_os = "linux")]
     {
         if let Some(home) = home_dir() {
+            let lower = app.to_ascii_lowercase();
+            push_unique(&mut out, home.join(format!(".{lower}")));
             push_unique(&mut out, home.join(format!(".{app}")));
-            push_unique(&mut out, home.join(format!("snap/{app}/common/.{app}")));
-            push_unique(&mut out, home.join(format!(".var/app/org.mozilla.{app}/.{app}")));
+            push_unique(&mut out, home.join(format!("snap/{lower}/common/.{lower}")));
+            push_unique(&mut out, home.join(format!(".var/app/org.mozilla.{app}/.{lower}")));
         }
     }
     #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
